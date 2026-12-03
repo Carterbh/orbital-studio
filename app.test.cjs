@@ -27,7 +27,7 @@ const document={hidden:false,getElementById:id=>ids.get(id)??null,createElement:
     selector==='.element'?ids.get('periodic-table').children.filter(e=>e.className.split(' ').includes('element')):[]};
 const sandbox={document,performance,console,devicePixelRatio:1,requestAnimationFrame:noop,ResizeObserver:class{observe(){}}};
 vm.createContext(sandbox);
-for(const name of ['elements.js','visual-cloud.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,name),'utf8'),sandbox,{filename:name});
+for(const name of ['elements.js','orbital-shapes.js','visual-cloud.js','app.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,name),'utf8'),sandbox,{filename:name});
 const run=source=>vm.runInContext(source,sandbox);
 assert.equal(document.querySelectorAll('.element').length,118);
 for(const button of document.querySelectorAll('.element')){
@@ -263,7 +263,7 @@ assert.equal(run('state.groups.reduce((sum,g)=>sum+g.points.length,0)'),0,'visua
 run(`$('single').checked=true;$('single').onchange();draw();`);
 assert.equal(run('state.groups.reduce((sum,g)=>sum+g.points.length,0)'),2,'electron dots override visual mode');
 run(`$('single').checked=false;$('single').onchange();$('emphasize').checked=true;$('emphasize').onchange();draw();`);
-assert.match(ids.get('status').textContent,/translucent density shells/);
+assert.match(ids.get('status').textContent,/idealized orbital shapes/);
 const surfacePoints=run('JSON.stringify(state.groups[0].points)');
 run(`$('live').checked=true;render(state.lastRefresh+1000);`);
 assert.equal(run('JSON.stringify(state.groups[0].points)'),surfacePoints,'analytic surfaces stay stable during live resampling');

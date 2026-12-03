@@ -42,9 +42,9 @@ const OrbitalVisual=(()=>{
     return .90-.45*fraction;
   }
   function surfaceOpacity(o){
-    // Share the model's opacity across its nested shells and both faces.
-    // A 90% 1s sphere therefore stays 90%, rather than becoming 99% opaque.
-    return 1-(1-(o.opacity??modelOpacity(o)))**(1/(2*recipe(o).shells.length));
+    // Each shell retains its sublevel opacity. Compensate only for drawing
+    // front and back faces; extra radial shells must not dilute the outer one.
+    return 1-Math.sqrt(1-(o.opacity??modelOpacity(o)));
   }
   function instances(o){
     const r=recipe(o),parts=shapes.angular[r.template],scale=r.extent/(o.charge||1),result=[];

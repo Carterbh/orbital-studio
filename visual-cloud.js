@@ -56,80 +56,90 @@ const OrbitalVisual=(()=>{
     }
     const result={extent:r.extent,layers};surfaceCache.set(key,result);return result;
   }
+  // Combine every selected model in a fixed order. Rotation never changes
+  // which models or faces are drawn.
+  function sceneGeometry(orbitals,phase=false){
+    const parts=orbitals.filter(o=>o.occupancy>0).flatMap(o=>instances(o).map(p=>({...p,color:o.color})));
+    let vertexCount=0,indexCount=0;
+    for(const p of parts){const mesh=primitive(p.type);vertexCount+=mesh.vertices.length/3;indexCount+=mesh.indices.length;}
+    const vertices=new Float32Array(vertexCount*10),indices=new Uint32Array(indexCount);
+    let vertexOffset=0,indexOffset=0;
+    for(const part of parts){
+      const mesh=primitive(part.type),lengths=[0,1,2].map(k=>part.basis.slice(k*3,k*3+3).reduce((s,x)=>s+x*x,0));
+      const color=phase?(part.sign>0?[96,234,214]:[175,138,255]):part.color;
+      const opacity=1-(1-(part.inner?.14:.24))**part.occupancy;
+      for(let i=0;i<mesh.vertices.length;i+=3){
+        const p=transform(part.basis,mesh.vertices.subarray(i,i+3)).map((x,k)=>x+part.center[k]);
+        const n=transform(part.basis,Array.from(mesh.normals.subarray(i,i+3),(x,k)=>x/lengths[k]));
+        const length=Math.hypot(...n)||1,j=(vertexOffset+i/3)*10;
+        vertices.set([...p,...n.map(x=>x/length),...color.map(x=>x/255),opacity],j);
+      }
+      for(let i=0;i<mesh.indices.length;i++)indices[indexOffset+i]=vertexOffset+mesh.indices[i];
+      vertexOffset+=mesh.vertices.length/3;indexOffset+=mesh.indices.length;
+    }
+    return {vertices,indices};
+  }
   function createRenderer(){
     const canvas=document.createElement('canvas');let gl;
     try{gl=canvas.getContext('webgl',{alpha:true,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:true});
-      if(!gl||typeof gl.getParameter(gl.VERSION)!=='string')return null;
+      if(!gl||typeof gl.getParameter(gl.VERSION)!=='string'||!gl.getExtension('OES_element_index_uint'))return null;
     }catch{return null;}
     const shader=(type,source)=>{const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;};
     const program=gl.createProgram();
     try{
       gl.attachShader(program,shader(gl.VERTEX_SHADER,`
-        attribute vec3 position;attribute vec3 normal;
-        uniform mat3 basis;uniform mat3 camera;uniform vec3 center;
-        uniform vec2 screen;uniform float scale;uniform float depthRange;uniform bool lens;
-        varying vec3 world;varying vec3 shadingNormal;
+        attribute vec3 position;attribute vec3 normal;attribute vec4 material;
+        uniform mat3 camera;uniform vec2 screen;uniform float scale;uniform bool lens;
+        varying vec3 world;varying vec3 shadingNormal;varying vec4 tint;
         void main(){
-          vec3 p=center+basis*position;world=p;
-          vec3 lengths=vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));
-          vec3 n=normalize(basis*(normal/lengths));
+          vec3 p=position;world=p;vec3 n=normal;
           if(lens){float r=length(p);if(r>0.00001){vec3 d=p/r;float f=log(1.0+r)/r;n=normalize(n/f+((1.0+r)-1.0/f)*dot(n,d)*d);p*=f;}}
-          vec3 q=camera*p;shadingNormal=camera*n;
-          gl_Position=vec4(q.xy*scale*2.0/screen,-q.z/depthRange,1.0);
+          vec3 q=camera*p;shadingNormal=camera*n;tint=material;
+          // No camera-depth clipping: every model stays included at every angle.
+          gl_Position=vec4(q.xy*scale*2.0/screen,0.0,1.0);
         }`));
       gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
         precision mediump float;
-        uniform vec3 color;uniform float opacity;uniform int cut;uniform float slice;
-        varying vec3 world;varying vec3 shadingNormal;
+        uniform int cut;uniform float slice;
+        varying vec3 world;varying vec3 shadingNormal;varying vec4 tint;
         void main(){
           if(cut==1&&world.z>0.0)discard;
           if(cut==2&&abs(world.z)>slice)discard;
-          vec3 n=normalize(shadingNormal);if(!gl_FrontFacing)n=-n;
-          float diffuse=0.72+0.28*max(0.0,dot(n,normalize(vec3(-0.4,0.6,1.0))));
-          float rim=pow(1.0-abs(n.z),2.0);
-          float shine=0.18*pow(max(0.0,dot(n,normalize(vec3(-0.2,0.3,1.0)))),24.0);
-          gl_FragColor=vec4(color*diffuse+vec3(shine),opacity*(0.62+0.38*rim));
+          vec3 n=normalize(shadingNormal);
+          float light=0.72+0.28*abs(dot(n,normalize(vec3(-0.4,0.6,1.0))));
+          gl_FragColor=vec4(tint.rgb*light,tint.a);
         }`));
       gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))return null;
     }catch{return null;}
-    const uniforms=Object.fromEntries(['basis','camera','center','screen','scale','depthRange','lens','color','opacity','cut','slice'].map(k=>[k,gl.getUniformLocation(program,k)]));
-    const attributes={position:gl.getAttribLocation(program,'position'),normal:gl.getAttribLocation(program,'normal')},buffers=new Map();
-    for(const type of ['sphere','torus']){
-      const mesh=primitive(type),b={count:mesh.indices.length};
-      for(const [name,data] of [['position',mesh.vertices],['normal',mesh.normals],['indices',mesh.indices]]){
-        b[name]=gl.createBuffer();const target=name==='indices'?gl.ELEMENT_ARRAY_BUFFER:gl.ARRAY_BUFFER;
-        gl.bindBuffer(target,b[name]);gl.bufferData(target,data,gl.STATIC_DRAW);
-      }
-      buffers.set(type,b);
-    }
+    const uniforms=Object.fromEntries(['camera','screen','scale','lens','cut','slice'].map(k=>[k,gl.getUniformLocation(program,k)]));
+    const attributes=Object.fromEntries(['position','normal','material'].map(k=>[k,gl.getAttribLocation(program,k)]));
+    const vertexBuffer=gl.createBuffer(),indexBuffer=gl.createBuffer();let scene=null,sceneKey=null;
     return {canvas,draw(orbitals,options){
       if(gl.isContextLost())return false;
-      const {width,height,dpr=1,scale,yaw,pitch,lens,phase,cut,slice,extent}=options;
+      const {width,height,dpr=1,scale,yaw,pitch,lens,phase,cut,slice}=options;
       const W=Math.round(width*dpr),H=Math.round(height*dpr);if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
       gl.viewport(0,0,W,H);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);gl.useProgram(program);
       const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
       gl.uniformMatrix3fv(uniforms.camera,false,[cy,sy*sp,-sy*cp,0,cp,sp,sy,-cy*sp,cy*cp]);
-      gl.uniform2f(uniforms.screen,width,height);gl.uniform1f(uniforms.scale,scale);
-      gl.uniform1f(uniforms.depthRange,Math.max(1,extent*4));gl.uniform1i(uniforms.lens,lens?1:0);
+      gl.uniform2f(uniforms.screen,width,height);gl.uniform1f(uniforms.scale,scale);gl.uniform1i(uniforms.lens,lens?1:0);
       gl.uniform1i(uniforms.cut,cut==='half'?1:cut==='slice'?2:0);gl.uniform1f(uniforms.slice,slice);
       gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-      gl.disable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);
-      const parts=orbitals.filter(o=>o.occupancy>0).flatMap(o=>instances(o).map(p=>({...p,color:o.color})));
-      const depth=p=>p.center[1]*sp+(-p.center[0]*sy+p.center[2]*cy)*cp;
-      parts.sort((a,b)=>depth(a)-depth(b));
-      for(const part of parts){
-        const b=buffers.get(part.type);
-        for(const name of ['position','normal']){gl.bindBuffer(gl.ARRAY_BUFFER,b[name]);gl.enableVertexAttribArray(attributes[name]);gl.vertexAttribPointer(attributes[name],3,gl.FLOAT,false,0,0);}
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,b.indices);
-        gl.uniformMatrix3fv(uniforms.basis,false,part.basis);gl.uniform3fv(uniforms.center,part.center);
-        gl.uniform3fv(uniforms.color,phase?(part.sign>0?[.376,.918,.839]:[.686,.541,1]):part.color.map(x=>x/255));
-        gl.uniform1f(uniforms.opacity,1-(1-(part.inner?.14:.24))**part.occupancy);
-        gl.cullFace(gl.FRONT);gl.drawElements(gl.TRIANGLES,b.count,gl.UNSIGNED_SHORT,0);
-        gl.cullFace(gl.BACK);gl.drawElements(gl.TRIANGLES,b.count,gl.UNSIGNED_SHORT,0);
+      // Every front/back surface contributes; camera orientation never selects a lobe.
+      gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
+      const key=JSON.stringify([phase,orbitals.map(o=>[o.n,o.l,o.m,o.charge,o.occupancy,o.color])]);
+      gl.bindBuffer(gl.ARRAY_BUFFER,vertexBuffer);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);
+      if(sceneKey!==key){
+        scene=sceneGeometry(orbitals,phase);sceneKey=key;
+        gl.bufferData(gl.ARRAY_BUFFER,scene.vertices,gl.STATIC_DRAW);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,scene.indices,gl.STATIC_DRAW);
       }
-      return true;
+      for(const [name,size,offset] of [['position',3,0],['normal',3,12],['material',4,24]]){
+        gl.enableVertexAttribArray(attributes[name]);gl.vertexAttribPointer(attributes[name],size,gl.FLOAT,false,40,offset);
+      }
+      gl.drawElements(gl.TRIANGLES,scene.indices.length,gl.UNSIGNED_INT,0);return true;
     }};
   }
-  return {recipe,instances,primitive,surface,createRenderer};
+  return {recipe,instances,primitive,surface,sceneGeometry,createRenderer};
 })();
 if(typeof module!=='undefined')module.exports=OrbitalVisual;

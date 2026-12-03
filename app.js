@@ -334,12 +334,12 @@ function drawDensitySurfaces(w,h) {
         }
         if(q.every(p=>p[0]<0)||q.every(p=>p[0]>w)||q.every(p=>p[1]<0)||q.every(p=>p[1]>h))continue;
         const color=phase?(faces[i+12]?'#60ead6':'#af8aff'):visualColor(o);
-        triangles.push({q,color,depth:q.reduce((sum,p)=>sum+p[2],0)/q.length,
+        triangles.push({q,color,
           alpha:(1-(1-(layer.inner?.14:.24))**o.occupancy)*.8});
       }
     });
   }
-  triangles.sort((a,b)=>a.depth-b.depth);
+  // Draw every selected surface in its fixed model order.
   for(const face of triangles) {
     ctx.fillStyle=face.color;ctx.globalAlpha=face.alpha;ctx.beginPath();
     face.q.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fill();

@@ -129,15 +129,17 @@ function generate(reuseAtom=false) {
   state.orbitals=currentOrbitals();
   state.empty=state.atom && state.orbitals.every(o=>o.occupancy===0);
   $('count').disabled=$('single').checked;
-  $('emphasize').disabled=$('single').checked;
+  $('emphasize').disabled=$('single').checked||visualMode();
+  if(visualMode())$('emphasize').checked=true;
+  $('emphasis-control').classList.toggle('locked',visualMode());
+  $('emphasis-help').textContent=visualMode()?
+    'Always on in Visual cloud: nested translucent shells reveal the denser regions of each orbital.':
+    'Strongly brightens dense lobe interiors and suppresses sparse haze to reveal orbital structure. Visual emphasis only; positions and the radial graph stay unchanged. Available in cloud mode.';
   $('live').disabled=visualMode();$('interval').disabled=visualMode();
   $('sample').textContent=visualMode()?'Redraw cloud':'Resample cloud';
-  $('emphasis-help').textContent=visualMode()?
-    'Shape the glow into translucent density surfaces. Nested regions show the denser parts of each orbital; they are probability contours, not hard boundaries.':
-    'Strongly brightens dense lobe interiors and suppresses sparse haze to reveal orbital structure. Visual emphasis only; positions and the radial graph stay unchanged. Available in cloud mode.';
   $('visual-help').hidden=!visualMode();
   $('resampling-help').textContent=visualMode()?
-    'Visual cloud shows a continuous orbital field, so it stays steady without resampling. Rotate or zoom to explore it. Numeric sample budgets and electron dots still support continuous resampling.':
+    'Visual cloud shows density shells that stay steady without resampling. Rotate or zoom to explore it. Numeric sample budgets and electron dots still support continuous resampling.':
     'Refreshes a quarter of the visible cloud each interval, or every electron dot in electron dot mode. Samples are independent possible positions, not moving electrons.';
   state.groups=state.atom?state.atomCache.groups.filter(g=>state.orbitals.includes(g.orbital)):makeGroups(state.orbitals);
   if($('single').checked)state.groups=state.groups.filter(g=>g.points.length);
@@ -160,9 +162,9 @@ function describe() {
   $('title').textContent=state.atom?`${element.name} · ${focus}`:state.n+M.label(state.l,state.m);
   const sampleCount=state.groups.reduce((sum,g)=>sum+g.points.length,0);
   $('status').textContent=`${sampleCount.toLocaleString()} ${$('single').checked?'electron dot':'probability sample'}${sampleCount===1?'':'s'} · ${none?'all orbitals hidden':empty?'empty orbital · 0 electrons':$('single').checked?'one dot per electron':state.atom?electrons+' electrons represented':'one-electron orbital'}${state.atom&&element.predicted?' · predicted configuration':''}`;
-  if(visualMode())$('status').textContent=`Visual cloud · ${$('emphasize').checked?'translucent density regions':'soft probability glow'} · ${electrons} electron${electrons===1?'':'s'} represented`;
+  if(visualMode())$('status').textContent=`Visual cloud · translucent density shells · ${electrons} electron${electrons===1?'':'s'} represented`;
   $('density-intro').textContent=visualMode()?
-    'Opacity represents electron probability density. The soft view integrates a continuous density field through each orbital; it contains no point samples. Emphasized regions show nested density contours containing approximately 88% and 60% of each orbital density on a coarse 3D grid. Opacity also reflects orbital occupancy. These surfaces are not solid boundaries; the electron can be found outside them.':
+    'Nested shells approximately enclose 88% and 60% of each orbital’s probability density, estimated on a coarse 3D grid. Opacity reflects orbital occupancy. These surfaces are not solid boundaries; the electron can be found outside them.':
     'Each dot is a possible position sampled from |ψ|². Dense regions mean higher probability per volume. The dots are not electron paths. In element mode, colors identify sublevels. Wavefunction signs show phase, not electric charge.';
   const stats=state.atom ? [
     [electrons,'Electrons in this view'],[sublevels,'Sublevels in this view'],
@@ -197,7 +199,8 @@ function updateLegend() {
       add(`${$('phase').checked?'':'● '}${s.key} · ${s.electrons} e⁻`,$('phase').checked?'#b9c9d7':visualMode()?visualColor(s):s.color);
   } else if(!$('phase').checked)add(visualMode()?'● probability density':'● probability samples',visualMode()?visualColor(state.orbitals[0]):'#85d8fa');
   if(state.roots.length && $('nodes').checked)add('○ radial node','#a7c6dc');
-  if($('emphasize').checked&&!$('single').checked)add(visualMode()?'Nested density regions':'Density contrast enhanced','#e6c786');
+  if(visualMode())add('Nested density shells','#e6c786');
+  else if($('emphasize').checked&&!$('single').checked)add('Density contrast enhanced','#e6c786');
 }
 function drawBoxes() {
   const element=activeElement();
@@ -282,32 +285,6 @@ const visualReferenceCharges=new Map(M.atomOrbitals(M.elements[5]).map(o=>[o.key
 function visualOrbital(o) {
   return state.atom&&state.active>=5&&state.active<=10?{...o,charge:visualReferenceCharges.get(o.key)}:o;
 }
-let volumeCanvas;
-let glowPreviewUntil=0,glowNeedsRefinement=false;
-const glowMoving=()=>Boolean(state.drag||$('spin').checked||performance.now()<glowPreviewUntil);
-function moveView(){glowPreviewUntil=performance.now()+60;state.dirty=true;}
-function drawGlow(w,h) {
-  volumeCanvas??=document.createElement('canvas');
-  const lens=state.atom&&$('core-lens').checked;
-  const scale=Math.min(w,h)*.36*state.zoom/(lens?Math.log1p(state.viewExtent):state.viewExtent);
-  ctx.globalCompositeOperation='source-over';
-  const orbitals=state.groups.map(g=>({...visualOrbital(g.orbital),visualColor:visualPalette[g.orbital.l]})).filter(o=>o.occupancy);
-  const moving=glowMoving();glowNeedsRefinement=moving;
-  const previewSize=Math.max(20,Math.min(80,Math.floor(Math.sqrt(6400/Math.max(1,orbitals.length)))));
-  if(orbitals.length) {
-    const options={width:w,height:h,scale,yaw:state.yaw,pitch:state.pitch,
-      lens,cut:$('cut').value,slice:state.viewExtent*.065,phase:$('phase').checked,color:orbitals[0].visualColor,
-      maxSize:moving?previewSize:orbitals.length<=3?224:orbitals.length>16?80:144,
-      raySteps:moving?32:orbitals.some(o=>o.n>=4)?128:64};
-    const image=orbitals.length===1?OrbitalVisual.projectVolume(orbitals[0],options):OrbitalVisual.projectCloud(orbitals,options);
-    volumeCanvas.width=image.width;volumeCanvas.height=image.height;
-    const g=volumeCanvas.getContext('2d'),pixels=g.createImageData(image.width,image.height);
-    pixels.data.set(image.pixels);g.putImageData(pixels,0,0);
-    ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
-    ctx.drawImage(volumeCanvas,image.left,image.top,image.screenWidth,image.screenHeight);
-  }
-  ctx.globalCompositeOperation='source-over';
-}
 function clipSurface(points,limit,keepBelow) {
   const result=[];
   for(let i=0;i<points.length;i++) {
@@ -379,7 +356,7 @@ function draw() {
   const cut=$('cut').value,phase=$('phase').checked;
   const single=$('single').checked;
   const emphasis=$('emphasize').checked&&!single;
-  if(visualMode())emphasis?drawDensitySurfaces(w,h):drawGlow(w,h);
+  if(visualMode())drawDensitySurfaces(w,h);
   else for(const group of state.groups)
   for(const layer of emphasis?densityLayers(group):[{alpha:single?1:.36,points:group.points}])
   for(const sign of phase?[false,true]:[null]) {
@@ -413,7 +390,6 @@ function render(time) {
       }
       state.lastRefresh=time;state.dirty=true;
     }
-    if(glowNeedsRefinement&&visualMode()&&!$('emphasize').checked&&!glowMoving())state.dirty=true;
     if(state.dirty) {draw();state.dirty=false;}
   }
   requestAnimationFrame(render);
@@ -437,15 +413,15 @@ $('core-lens').onchange=()=>{describe();state.dirty=true;};
 for(const id of ['phase','nodes','axes','cut','emphasize'])$(id).onchange=()=>{describe();state.dirty=true;};
 $('live').onchange=()=>state.lastRefresh=performance.now();
 $('reset').onclick=reset;canvas.ondblclick=reset;
-$('zoom').oninput=()=>{state.zoom=+$('zoom').value;moveView();};
+$('zoom').oninput=()=>{state.zoom=+$('zoom').value;state.dirty=true;};
 canvas.onpointerdown=e=>{state.drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId);};
 canvas.onpointermove=e=>{
   if(!state.drag)return;
   state.yaw+=(e.clientX-state.drag[0])*.008;state.pitch=Math.max(-1.55,Math.min(1.55,state.pitch+(e.clientY-state.drag[1])*.008));
-  state.drag=[e.clientX,e.clientY];moveView();
+  state.drag=[e.clientX,e.clientY];state.dirty=true;
 };
-canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=()=>{state.drag=null;glowPreviewUntil=0;};
-canvas.addEventListener('wheel',e=>{e.preventDefault();state.zoom=Math.max(.4,Math.min(MAX_ZOOM,state.zoom*Math.exp(-e.deltaY*.001)));$('zoom').value=state.zoom;moveView();},{passive:false});
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=()=>state.drag=null;
+canvas.addEventListener('wheel',e=>{e.preventDefault();state.zoom=Math.max(.4,Math.min(MAX_ZOOM,state.zoom*Math.exp(-e.deltaY*.001)));$('zoom').value=state.zoom;state.dirty=true;},{passive:false});
 new ResizeObserver(()=>state.dirty=true).observe(canvas);
 document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>choose(...b.dataset.preset.split(',').map(Number)));
 buildTable();syncMode();generate();requestAnimationFrame(render);

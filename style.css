@@ -49,3 +49,5 @@ body>header{flex:0 0 auto}
   body>header{padding:12px 16px}
 }
 .boxgroup.sublevel-off .sublevel-button{border-style:dashed;color:#8495a5;background:#111b25}.boxgroup.sublevel-off .orbital-row button.active{background:#29443f;outline-color:#72dfc8}.boxgroup .orbital-row button:not(.active){background:#101b25;color:#8696a6}
+
+#emphasis-control.locked{opacity:.5;cursor:default}

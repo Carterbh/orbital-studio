@@ -31,3 +31,24 @@ assert.equal(draws.at(-1)[1],V.sceneGeometry([orbitals[0]]).indices.length,'only
 renderer.draw([],options);assert.equal(draws.at(-1)[1],0);
 delete global.document;
 console.log('PASS: all selected shells render at every angle, fixed geometry order, no depth testing or face culling, and explicit selection still controls visibility.');
+const core={n:1,l:0,m:0,charge:5,occupancy:2};
+const middle={n:2,l:0,m:0,charge:3,occupancy:2};
+const outside={n:3,l:1,m:0,charge:2,occupancy:2};
+const atom=[core,middle,outside];
+assert.equal(V.modelOpacity(core,atom),.9);
+assert.equal(V.modelOpacity(outside,atom),.45);
+assert.ok(V.modelOpacity(middle,atom)>.45&&V.modelOpacity(middle,atom)<.9);
+assert.equal(V.modelOpacity({...core,occupancy:1},atom),.9,'hydrogen-like 1s remains bright');
+for(const orbital of atom){
+  const opacity=V.modelOpacity(orbital,atom),perFace=V.surfaceOpacity({...orbital,opacity});
+  const composite=1-(1-perFace)**(2*V.recipe(orbital).shells.length);
+  assert.ok(Math.abs(composite-opacity)<1e-12,'front/back and nested shell accumulation matches opacity target');
+}
+console.log('PASS: 90% core, 45% outer model, progressive intermediate opacity, and compensated shell transparency.');
+const M=require('./elements.js');
+for(const [z,expected] of [[3,[.9,.45]],[5,[.9,.675,.45]]]){
+  const orbitals=M.atomOrbitals(M.elements[z-1]);
+  const sublevels=[...new Map(orbitals.map(o=>[o.key,o])).values()];
+  sublevels.forEach((o,i)=>assert.ok(Math.abs(V.modelOpacity(o,orbitals)-expected[i])<1e-12));
+}
+console.log('PASS: lithium uses 90/45 and boron uses 90/67.5/45 across occupied sublevels.');

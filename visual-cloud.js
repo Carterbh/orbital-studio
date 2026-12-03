@@ -31,6 +31,21 @@ const OrbitalVisual=(()=>{
     const result=shapes.orbitals[`${o.n}/${o.l}/${o.m}`];
     if(!result)throw Error('Unknown orbital shape');return result;
   }
+  function modelOpacity(o,wholeAtom=[o]){
+    if(o.n===1&&o.l===0)return .90;
+    const radius=q=>recipe(q).extent/(q.charge||1);
+    const sublevels=new Map(wholeAtom.filter(q=>q.occupancy>0).map(q=>[`${q.n}/${q.l}`,radius(q)]));
+    // Even opacity steps across occupied sublevels, independent of how many
+    // individual orbitals each contains. This never changes rendering order.
+    const smaller=[...sublevels.values()].filter(r=>r<radius(o)).length;
+    const fraction=sublevels.size>1?smaller/(sublevels.size-1):1;
+    return .90-.45*fraction;
+  }
+  function surfaceOpacity(o){
+    // Share the model's opacity across its nested shells and both faces.
+    // A 90% 1s sphere therefore stays 90%, rather than becoming 99% opaque.
+    return 1-(1-(o.opacity??modelOpacity(o)))**(1/(2*recipe(o).shells.length));
+  }
   function instances(o){
     const r=recipe(o),parts=shapes.angular[r.template],scale=r.extent/(o.charge||1),result=[];
     for(const shell of r.shells)for(const part of parts)result.push({type:part.type,
@@ -59,7 +74,7 @@ const OrbitalVisual=(()=>{
   // Combine every selected model in a fixed order. Rotation never changes
   // which models or faces are drawn.
   function sceneGeometry(orbitals,phase=false){
-    const parts=orbitals.filter(o=>o.occupancy>0).flatMap(o=>instances(o).map(p=>({...p,color:o.color})));
+    const parts=orbitals.filter(o=>o.occupancy>0).flatMap(o=>instances(o).map(p=>({...p,color:o.color,opacity:surfaceOpacity(o)})));
     let vertexCount=0,indexCount=0;
     for(const p of parts){const mesh=primitive(p.type);vertexCount+=mesh.vertices.length/3;indexCount+=mesh.indices.length;}
     const vertices=new Float32Array(vertexCount*10),indices=new Uint32Array(indexCount);
@@ -67,7 +82,7 @@ const OrbitalVisual=(()=>{
     for(const part of parts){
       const mesh=primitive(part.type),lengths=[0,1,2].map(k=>part.basis.slice(k*3,k*3+3).reduce((s,x)=>s+x*x,0));
       const color=phase?(part.sign>0?[96,234,214]:[175,138,255]):part.color;
-      const opacity=1-(1-(part.inner?.14:.24))**part.occupancy;
+      const opacity=part.opacity;
       for(let i=0;i<mesh.vertices.length;i+=3){
         const p=transform(part.basis,mesh.vertices.subarray(i,i+3)).map((x,k)=>x+part.center[k]);
         const n=transform(part.basis,Array.from(mesh.normals.subarray(i,i+3),(x,k)=>x/lengths[k]));
@@ -126,7 +141,7 @@ const OrbitalVisual=(()=>{
       gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       // Every front/back surface contributes; camera orientation never selects a lobe.
       gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
-      const key=JSON.stringify([phase,orbitals.map(o=>[o.n,o.l,o.m,o.charge,o.occupancy,o.color])]);
+      const key=JSON.stringify([phase,orbitals.map(o=>[o.n,o.l,o.m,o.charge,o.occupancy,o.opacity,o.color])]);
       gl.bindBuffer(gl.ARRAY_BUFFER,vertexBuffer);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);
       if(sceneKey!==key){
@@ -140,6 +155,6 @@ const OrbitalVisual=(()=>{
       gl.drawElements(gl.TRIANGLES,scene.indices.length,gl.UNSIGNED_INT,0);return true;
     }};
   }
-  return {recipe,instances,primitive,surface,sceneGeometry,createRenderer};
+  return {recipe,modelOpacity,surfaceOpacity,instances,primitive,surface,sceneGeometry,createRenderer};
 })();
 if(typeof module!=='undefined')module.exports=OrbitalVisual;

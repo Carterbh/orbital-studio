@@ -164,7 +164,7 @@ function describe() {
   $('status').textContent=`${sampleCount.toLocaleString()} ${$('single').checked?'electron dot':'probability sample'}${sampleCount===1?'':'s'} · ${none?'all orbitals hidden':empty?'empty orbital · 0 electrons':$('single').checked?'one dot per electron':state.atom?electrons+' electrons represented':'one-electron orbital'}${state.atom&&element.predicted?' · predicted configuration':''}`;
   if(visualMode())$('status').textContent=`Visual cloud · idealized orbital shapes · ${electrons} electron${electrons===1?'':'s'} represented`;
   $('density-intro').textContent=visualMode()?
-    'Saved, smooth spheres, lobes, and rings illustrate each orbital’s structure. Opacity reflects orbital occupancy. Nested shapes suggest radial regions; their boundaries and sizes are schematic, not calculated probability contours. The radial graph still shows the calculated distribution.':
+    'Saved, smooth spheres, lobes, and rings illustrate each orbital’s structure. The 1s model is 90% opaque; larger orbital models fade toward 45% opacity to reveal inner shells. Nested shapes suggest radial regions; their boundaries and sizes are schematic, not calculated probability contours. The radial graph still shows the calculated distribution.':
     'Each dot is a possible position sampled from |ψ|². Dense regions mean higher probability per volume. The dots are not electron paths. In element mode, colors identify sublevels. Wavefunction signs show phase, not electric charge.';
   const stats=state.atom ? [
     [electrons,'Electrons in this view'],[sublevels,'Sublevels in this view'],
@@ -181,7 +181,7 @@ function describe() {
     'Sizes use the Bohr radius a₀ (≈ 0.0529 nm). Free orbitals automatically fit the view. The nucleus is exaggerated. Finite samples can miss small inner features.';
   $('plot-note').textContent=none?'All orbitals are hidden.':empty?'No electrons in the enabled orbitals.':state.atom?`Occupancy-weighted radial probability · physical radius in a₀${sublevels===1?' · dashed lines mark radial nodes':' · focus a sublevel to see node guides'}`:'P(r) = r²|R(r)|² · dashed lines mark radial nodes';
   if(visualMode()&&state.atom&&state.active>=5&&state.active<=10)
-    $('view-note').textContent+=' Visual cloud uses shared orbital sizes from boron through neon; filling changes opacity. The radial chart and radius statistic retain the element-specific model.';
+    $('view-note').textContent+=' Visual cloud uses shared orbital sizes from boron through neon. The radial chart and radius statistic retain the element-specific model.';
   if(visualMode())$('view-note').textContent+=' Shape sizes are schematic. Radial-node guides and radius statistics belong to the probability model and need not coincide with the saved shell edges.';
   updateLegend();
 }
@@ -299,11 +299,14 @@ let shapeRenderer;
 function drawDensitySurfaces(w,h) {
   const triangles=[],phase=$('phase').checked,cut=$('cut').value;
   const groups=state.groups;
+  // Keep opacity anchored to the full atom when toggling individual orbitals.
+  const wholeAtom=(state.atom?state.atomCache.orbitals:state.orbitals).map(visualOrbital);
+  const displayOrbital=orbital=>{const o=visualOrbital(orbital);return {...o,opacity:OrbitalVisual.modelOpacity(o,wholeAtom)};};
   const cy=Math.cos(state.yaw),sy=Math.sin(state.yaw),cp=Math.cos(state.pitch),sp=Math.sin(state.pitch);
   const lens=state.atom&&$('core-lens').checked;
   const scale=Math.min(w,h)*.36*state.zoom/(lens?Math.log1p(state.viewExtent):state.viewExtent);
   if(shapeRenderer===undefined)shapeRenderer=OrbitalVisual.createRenderer();
-  if(shapeRenderer&&shapeRenderer.draw(groups.map(g=>({...visualOrbital(g.orbital),color:visualPalette[g.orbital.l]})),{
+  if(shapeRenderer&&shapeRenderer.draw(groups.map(g=>({...displayOrbital(g.orbital),color:visualPalette[g.orbital.l]})),{
     width:w,height:h,dpr:Math.min(devicePixelRatio||1,2),scale,yaw:state.yaw,pitch:state.pitch,
     lens,phase,cut,slice:state.viewExtent*.065,extent:state.viewExtent
   })){
@@ -315,7 +318,7 @@ function drawDensitySurfaces(w,h) {
     return [w/2+xx*scale,h/2-yy*scale,y*sp+zz*cp];
   };
   for(const group of groups) {
-    const o=visualOrbital(group.orbital);if(!o.occupancy)continue;
+    const o=displayOrbital(group.orbital);if(!o.occupancy)continue;
     const model=OrbitalVisual.surface(o);
     model.layers.forEach(layer=>{
       const faces=layer.faces;
@@ -335,7 +338,7 @@ function drawDensitySurfaces(w,h) {
         if(q.every(p=>p[0]<0)||q.every(p=>p[0]>w)||q.every(p=>p[1]<0)||q.every(p=>p[1]>h))continue;
         const color=phase?(faces[i+12]?'#60ead6':'#af8aff'):visualColor(o);
         triangles.push({q,color,
-          alpha:(1-(1-(layer.inner?.14:.24))**o.occupancy)*.8});
+          alpha:OrbitalVisual.surfaceOpacity(o)});
       }
     });
   }

@@ -37,7 +37,9 @@ for(let l=0;l<=6;l++)for(let m=-l;m<=l;m++){
 const orbitals={};
 for(let n=1;n<=7;n++)for(let l=0;l<n;l++)for(let m=-l;m<=l;m++){
   const bands=n-l;
-  orbitals[`${n}/${l}/${m}`]={template:`${l}/${m}`,extent:2*n*n,radialNodes:bands-1,
+  // Compact spherical cores leave outer lobes readable in combined views.
+  // This is schematic sizing, not a probability-enclosing radius.
+  orbitals[`${n}/${l}/${m}`]={template:`${l}/${m}`,extent:n===1?2:n*n*(l===0?1:2),radialNodes:bands-1,
     shells:Array.from({length:bands},(_,i)=>({scale:round(((i+1)/bands)**1.25),sign:(bands-1-i)%2?-1:1}))};
 }
 const data=JSON.stringify({version:1,angular,orbitals});

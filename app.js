@@ -164,7 +164,7 @@ function describe() {
   $('status').textContent=`${sampleCount.toLocaleString()} ${$('single').checked?'electron dot':'probability sample'}${sampleCount===1?'':'s'} · ${none?'all orbitals hidden':empty?'empty orbital · 0 electrons':$('single').checked?'one dot per electron':state.atom?electrons+' electrons represented':'one-electron orbital'}${state.atom&&element.predicted?' · predicted configuration':''}`;
   if(visualMode())$('status').textContent=`Visual cloud · idealized orbital shapes · ${electrons} electron${electrons===1?'':'s'} represented`;
   $('density-intro').textContent=visualMode()?
-    'Saved, smooth spheres, lobes, and rings illustrate each orbital’s structure. The 1s model is 90% opaque; larger orbital models fade toward 45% opacity to reveal inner shells. Nested shapes suggest radial regions; their boundaries and sizes are schematic, not calculated probability contours. The radial graph still shows the calculated distribution.':
+    'Saved, smooth spheres, lobes, and rings illustrate each orbital’s structure. The 1s model is 90% opaque; larger orbital models fade toward 15% opacity to reveal inner shells. Nested shapes suggest radial regions; their boundaries and sizes are schematic, not calculated probability contours. The radial graph still shows the calculated distribution.':
     'Each dot is a possible position sampled from |ψ|². Dense regions mean higher probability per volume. The dots are not electron paths. In element mode, colors identify sublevels. Wavefunction signs show phase, not electric charge.';
   const stats=state.atom ? [
     [electrons,'Electrons in this view'],[sublevels,'Sublevels in this view'],

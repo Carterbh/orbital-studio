@@ -39,7 +39,7 @@ const OrbitalVisual=(()=>{
     // individual orbitals each contains. This never changes rendering order.
     const smaller=[...sublevels.values()].filter(r=>r<radius(o)).length;
     const fraction=sublevels.size>1?smaller/(sublevels.size-1):1;
-    return .90-.45*fraction;
+    return .90*(1-fraction)+.15*fraction;
   }
   function surfaceOpacity(o){
     // Each shell retains its sublevel opacity. Compensate only for drawing

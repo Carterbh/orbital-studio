@@ -36,17 +36,17 @@ const middle={n:2,l:0,m:0,charge:3,occupancy:2};
 const outside={n:3,l:1,m:0,charge:2,occupancy:2};
 const atom=[core,middle,outside];
 assert.equal(V.modelOpacity(core,atom),.9);
-assert.equal(V.modelOpacity(outside,atom),.45);
-assert.ok(V.modelOpacity(middle,atom)>.45&&V.modelOpacity(middle,atom)<.9);
+assert.equal(V.modelOpacity(outside,atom),.15);
+assert.ok(V.modelOpacity(middle,atom)>.15&&V.modelOpacity(middle,atom)<.9);
 assert.equal(V.modelOpacity({...core,occupancy:1},atom),.9,'hydrogen-like 1s remains bright');
 for(const orbital of atom){
   const opacity=V.modelOpacity(orbital,atom),perFace=V.surfaceOpacity({...orbital,opacity});
   const composite=1-(1-perFace)**2;
   assert.ok(Math.abs(composite-opacity)<1e-12,'each shell matches its sublevel opacity regardless of radial shell count');
 }
-console.log('PASS: 90% core, 45% outer model, and each shell retains its sublevel opacity.');
+console.log('PASS: 90% core, 15% outer model, and each shell retains its sublevel opacity.');
 const M=require('./elements.js');
-for(const [z,expected] of [[3,[.9,.45]],[5,[.9,.675,.45]]]){
+for(const [z,expected] of [[3,[.9,.15]],[5,[.9,.525,.15]]]){
   const orbitals=M.atomOrbitals(M.elements[z-1]);
   const sublevels=[...new Map(orbitals.filter(o=>o.occupancy>0).map(o=>[o.key,o])).values()];
   sublevels.forEach((o,i)=>assert.ok(Math.abs(V.modelOpacity(o,orbitals)-expected[i])<1e-12));
@@ -61,11 +61,11 @@ for(const [z,expected] of [[3,[.9,.45]],[5,[.9,.675,.45]]]){
   if(z===5)assert.ok(rendered[0]>rendered[1]&&rendered[1]>rendered[2],
     'boron actually renders 1s more opaque than 2s, and 2s more opaque than 2p');
 }
-console.log('PASS: lithium uses 90/45 and boron uses 90/67.5/45 across occupied sublevels.');
+console.log('PASS: lithium uses 90/15 and boron uses 90/52.5/15 across occupied sublevels.');
 for(let n=1;n<=7;n++)for(let l=0;l<n;l++)for(let m=-l;m<=l;m++){
-  const orbital={n,l,m,occupancy:1,charge:1,opacity:.675};
+  const orbital={n,l,m,occupancy:1,charge:1,opacity:.525};
   const alpha=V.surfaceOpacity(orbital);
-  assert.ok(Math.abs(1-(1-alpha)**2-.675)<1e-12,
+  assert.ok(Math.abs(1-(1-alpha)**2-.525)<1e-12,
     'every shell in every s through i orbital retains the full sublevel opacity');
 }
 console.log('PASS: no opacity dilution across all 140 orbital recipes, including every higher sublevel through 7i.');
